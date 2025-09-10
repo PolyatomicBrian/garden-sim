@@ -1,0 +1,84 @@
+name: Deploy Infrastructure
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/deploy-infrastructure.yml'
+  
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STACK_NAME: garden-sim
+
+jobs:
+  deploy-infrastructure:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Validate CloudFormation template
+      run: |
+        aws cloudformation validate-template \
+          --template-body file://infrastructure/main.yaml
+
+    - name: Deploy CloudFormation stack
+      run: |
+        aws cloudformation deploy \
+          --template-file infrastructure/main.yaml \
+          --stack-name ${{ env.STACK_NAME }} \
+          --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+          --parameter-overrides \
+            EnvironmentName=${{ env.STACK_NAME }} \
+          --no-fail-on-empty-changeset
+
+    - name: Get stack outputs
+      id: stack-outputs
+      run: |
+        FRONTEND_BUCKET=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" \
+          --output text)
+        
+        CLOUDFRONT_DOMAIN=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDomainName'].OutputValue" \
+          --output text)
+        
+        API_URL=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='ApiGatewayUrl'].OutputValue" \
+          --output text)
+        
+        echo "frontend-bucket=$FRONTEND_BUCKET" >> $GITHUB_OUTPUT
+        echo "cloudfront-domain=$CLOUDFRONT_DOMAIN" >> $GITHUB_OUTPUT
+        echo "api-url=$API_URL" >> $GITHUB_OUTPUT
+
+    - name: Display deployment info
+      run: |
+        echo "✅ Infrastructure deployed successfully!"
+        echo ""
+        echo "📦 Frontend Bucket: ${{ steps.stack-outputs.outputs.frontend-bucket }}"
+        echo "🌐 CloudFront Domain: ${{ steps.stack-outputs.outputs.cloudfront-domain }}"
+        echo "🔗 API URL: ${{ steps.stack-outputs.outputs.api-url }}"
+        echo ""
+        echo "🚀 Application URL: https://${{ steps.stack-outputs.outputs.cloudfront-domain }}"
+
+    - name: Test API endpoints
+      run: |
+        echo "Testing API endpoints..."
+        
+        # Test health endpoint
+        curl -f "${{ steps.stack-outputs.outputs.api-url }}/gardens" || echo "Gardens endpoint not ready yet"
+        curl -f "${{ steps.stack-outputs.outputs.api-url }}/weather?zipCode=94102" || echo "Weather endpoint not ready yet"

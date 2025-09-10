@@ -1,0 +1,103 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STACK_NAME: garden-sim
+
+jobs:
+  deploy-backend:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Install backend dependencies
+      run: |
+        cd backend
+        npm install --production
+
+    - name: Package Lambda functions
+      run: |
+        cd backend
+        npm run build
+        npm run package
+
+    - name: Get Lambda function names
+      id: get-functions
+      run: |
+        GARDENS_FUNCTION=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='GardensFunctionName'].OutputValue" \
+          --output text 2>/dev/null || echo "garden-sim-gardens")
+        
+        WEATHER_FUNCTION=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='WeatherFunctionName'].OutputValue" \
+          --output text 2>/dev/null || echo "garden-sim-weather")
+        
+        echo "gardens-function=$GARDENS_FUNCTION" >> $GITHUB_OUTPUT
+        echo "weather-function=$WEATHER_FUNCTION" >> $GITHUB_OUTPUT
+
+    - name: Update Gardens Lambda function
+      run: |
+        cd backend
+        
+        # Create gardens-only package
+        mkdir -p temp-gardens/node_modules
+        cp src/gardens.js temp-gardens/
+        cp -r node_modules/* temp-gardens/node_modules/ 2>/dev/null || true
+        cd temp-gardens
+        zip -r ../gardens-deployment.zip .
+        cd ..
+        
+        aws lambda update-function-code \
+          --function-name ${{ steps.get-functions.outputs.gardens-function }} \
+          --zip-file fileb://gardens-deployment.zip
+        
+        rm -rf temp-gardens gardens-deployment.zip
+
+    - name: Update Weather Lambda function
+      run: |
+        cd backend
+        
+        # Create weather-only package
+        mkdir -p temp-weather/node_modules
+        cp src/weather.js temp-weather/
+        cp -r node_modules/* temp-weather/node_modules/ 2>/dev/null || true
+        cd temp-weather
+        zip -r ../weather-deployment.zip .
+        cd ..
+        
+        aws lambda update-function-code \
+          --function-name ${{ steps.get-functions.outputs.weather-function }} \
+          --zip-file fileb://weather-deployment.zip
+        
+        rm -rf temp-weather weather-deployment.zip
+
+    - name: Display deployment info
+      run: |
+        echo "✅ Backend deployed successfully!"
+        echo "🔧 Gardens function: ${{ steps.get-functions.outputs.gardens-function }}"
+        echo "🌤️ Weather function: ${{ steps.get-functions.outputs.weather-function }}"

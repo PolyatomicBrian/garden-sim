@@ -1,0 +1,22 @@
+{
+  "name": "garden-sim-backend",
+  "version": "1.0.0",
+  "description": "Garden Simulator Backend Lambda Functions",
+  "scripts": {
+    "build": "npm run clean && npm run copy-files",
+    "clean": "rm -rf dist",
+    "copy-files": "mkdir -p dist && cp -r src/* dist/",
+    "deploy": "aws cloudformation deploy --template-file ../infrastructure/main.yaml --stack-name garden-sim --capabilities CAPABILITY_IAM",
+    "package": "npm run build && cd dist && zip -r ../lambda-deployment.zip ."
+  },
+  "dependencies": {
+    "aws-sdk": "^2.1467.0",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.119",
+    "@types/node": "^20.5.0",
+    "@types/uuid": "^9.0.2",
+    "typescript": "^5.0.2"
+  }
+}

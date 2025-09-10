@@ -1,0 +1,4 @@
+- Create GitHub Actions workflows so whenever a change is pushed to the repo, it gets deployed.
+- There should be a workflow for the frontend, where the frontend code is added to S3 and CloudFront is invalidated if modified.
+- There should be a workflow for the backend, where the Lambda code is updated if modified.
+- There should be a workflow for the infrastructure, where the CloudFormation is redeployed if modified.

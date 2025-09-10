@@ -1,0 +1,3 @@
+- All AWS infrastructure should be created in CloudFormation templates as necessary.
+- You may deploy the CloudFormation after you make any changes as you see fit.
+- Use the aws cli as needed.

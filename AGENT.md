@@ -1,0 +1,2 @@
+- Along with code changes, create corresponding documentation along the way.
+- Be sure to update existing documentation to accomodate any code changes you may make. 

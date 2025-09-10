@@ -1,0 +1,100 @@
+name: Deploy Frontend
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'vite.config.ts'
+      - 'tailwind.config.js'
+      - '.github/workflows/deploy-frontend.yml'
+  
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STACK_NAME: garden-sim
+
+jobs:
+  deploy-frontend:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Build frontend
+      run: npm run build
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Get S3 bucket name from CloudFormation
+      id: get-bucket
+      run: |
+        BUCKET_NAME=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" \
+          --output text)
+        echo "bucket-name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+
+    - name: Get CloudFront distribution ID
+      id: get-cloudfront
+      run: |
+        DISTRIBUTION_ID=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDistributionId'].OutputValue" \
+          --output text)
+        echo "distribution-id=$DISTRIBUTION_ID" >> $GITHUB_OUTPUT
+
+    - name: Sync files to S3
+      run: |
+        aws s3 sync dist/ s3://${{ steps.get-bucket.outputs.bucket-name }}/ \
+          --delete \
+          --cache-control "public, max-age=31536000" \
+          --exclude "*.html" \
+          --exclude "*.json"
+        
+        # Upload HTML files with no-cache headers
+        aws s3 sync dist/ s3://${{ steps.get-bucket.outputs.bucket-name }}/ \
+          --cache-control "no-cache" \
+          --include "*.html" \
+          --include "*.json"
+
+    - name: Invalidate CloudFront cache
+      run: |
+        aws cloudfront create-invalidation \
+          --distribution-id ${{ steps.get-cloudfront.outputs.distribution-id }} \
+          --paths "/*"
+
+    - name: Get CloudFront domain
+      id: get-domain
+      run: |
+        DOMAIN=$(aws cloudformation describe-stacks \
+          --stack-name ${{ env.STACK_NAME }} \
+          --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDomainName'].OutputValue" \
+          --output text)
+        echo "domain=$DOMAIN" >> $GITHUB_OUTPUT
+
+    - name: Display deployment info
+      run: |
+        echo "✅ Frontend deployed successfully!"
+        echo "🌐 URL: https://${{ steps.get-domain.outputs.domain }}"
+        echo "📦 S3 Bucket: ${{ steps.get-bucket.outputs.bucket-name }}"
+        echo "🚀 CloudFront: ${{ steps.get-cloudfront.outputs.distribution-id }}"
