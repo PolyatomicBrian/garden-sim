@@ -9,8 +9,13 @@ Parameters:
   
   DomainName:
     Type: String
-    Default: ''
+    Default: 'garden.brianjopling.com'
     Description: Custom domain name (optional)
+  
+  CertificateArn:
+    Type: String
+    Default: 'arn:aws:acm:us-east-1:174767344984:certificate/f3b70d7b-4735-4d8e-815b-1cc8264c2616'
+    Description: ACM Certificate ARN for custom domain
 
 Resources:
   # S3 Bucket for Frontend
@@ -39,11 +44,12 @@ Resources:
     Properties:
       Bucket: !Ref FrontendBucket
       PolicyDocument:
+        Version: '2012-10-17'
         Statement:
           - Effect: Allow
             Principal: '*'
             Action: 's3:GetObject'
-            Resource: !Sub '${FrontendBucket}/*'
+            Resource: !Sub 'arn:aws:s3:::${FrontendBucket}/*'
 
   # CloudFront Distribution
   CloudFrontDistribution:
@@ -54,6 +60,12 @@ Resources:
         DefaultRootObject: index.html
         PriceClass: PriceClass_100
         HttpVersion: http2
+        Aliases:
+          - !Ref DomainName
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
         Origins:
           - Id: S3Origin
             DomainName: !Sub '${FrontendBucket}.s3-website-${AWS::Region}.amazonaws.com'
